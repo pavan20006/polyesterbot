@@ -36,3 +36,15 @@ node --env-file=.env polyester.mjs market-preview BTC-USDT sell 0.001 25
 ```
 
 To place a single market IOC order, replace `market-preview` with `market-submit` on the command for the side you intend to trade. Submission runs a fresh preview first. The exchange can fill part of the order or let it expire without a fill if there is insufficient liquidity within its price protection. A sell requires available BTC.
+
+## Scheduled market orders
+
+Split a planned buy or sell into same-side slices. For example, the preview below checks the first slice of a buy schedule for at most 0.003 BTC, with 0.001 BTC per order, a 25 bps slippage cap, three orders, and 60 seconds of waiting between orders.
+
+```powershell
+node --env-file=.env polyester.mjs auto-preview BTC-USDT buy 0.001 25 3 60
+```
+
+To start the schedule, use `auto-submit` in place of `auto-preview`. Use `sell` instead of `buy` for a separately planned sell and check your available BTC. The bot previews every slice before sending it. It stops on an error or after two hours. An unfilled or partially filled slice is never topped up, so actual filled quantity can be lower than the planned quantity. Admission receipts do not confirm fills.
+
+Press Ctrl+C to stop future submissions. If a submission times out or you interrupt it, check the printed client order ID in Polyester before rerunning the schedule.

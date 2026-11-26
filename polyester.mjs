@@ -10,6 +10,7 @@ const usage = [
   "Usage: status | watch | fees [PAIR]",
   "       preview/submit PAIR buy/sell QTY LIMIT_PRICE",
   "       market-preview/market-submit PAIR buy/sell QTY SLIPPAGE_BPS",
+  "       auto-preview/auto-submit PAIR buy/sell QTY_PER_ORDER SLIPPAGE_BPS COUNT INTERVAL_SECONDS",
 ].join("\n");
 const positiveDecimal = (value) =>
   /^\d+(?:\.\d+)?$/.test(value ?? "") && /[1-9]/.test(value);
@@ -17,7 +18,17 @@ const positiveDecimal = (value) =>
 async function main() {
   const [command, pair, side, qty, executionArg, ...extra] = process.argv.slice(2);
   const readOnlyCommand = ["status", "watch", "fees"].includes(command);
-  const marketOrder = ["market-preview", "market-submit"].includes(command);
+  const automatic = ["auto-preview", "auto-submit"].includes(command);
+  const marketOrder = automatic || ["market-preview", "market-submit"].includes(command);
+  const [countArg, intervalArg] = extra;
+  const count = automatic ? Number(countArg) : 1;
+  const intervalSeconds = Number(intervalArg);
+  const sessionLimitSeconds = 2 * 60 * 60;
+  const validSchedule = extra.length === 2 &&
+    /^\d+$/.test(countArg ?? "") && /^\d+$/.test(intervalArg ?? "") &&
+    count >= 1 && intervalSeconds >= 1 &&
+    count * intervalSeconds <= sessionLimitSeconds;
+  const submit = ["submit", "market-submit", "auto-submit"].includes(command);
   const slippageBps = Number(executionArg);
   const validMarketSlippage = /^\d{1,5}$/.test(executionArg ?? "") &&
     slippageBps >= 1 && slippageBps <= (side === "buy" ? 10_000 : 9_999);
@@ -25,7 +36,8 @@ async function main() {
     ? (command === "fees" ? side === undefined : pair === undefined)
     : (marketOrder || ["preview", "submit"].includes(command)) && pair &&
       ["buy", "sell"].includes(side) && positiveDecimal(qty) &&
-      (marketOrder ? validMarketSlippage : positiveDecimal(executionArg)) && extra.length === 0;
+      (marketOrder ? validMarketSlippage : positiveDecimal(executionArg)) &&
+      (automatic ? validSchedule : extra.length === 0);
   if (!valid) throw new Error(usage);
 
   const keyId = process.env.POLYESTER_API_KEY_ID;
@@ -97,20 +109,40 @@ async function main() {
       ? { type: "market_ioc", maxSlippage: { kind: "bps", bps: slippageBps } }
       : { type: "limit_ioc", price: executionArg },
     selfTradePreventionMode: "expire_taker",
-    clientOrderId: randomUUID(),
   };
 
-  const preview = await client.orders.preview(order);
-  console.log(preview);
-  if (preview.admissible !== true) {
-    throw new Error("The exchange did not confirm that the order is admissible.");
+  const stopAt = performance.now() + sessionLimitSeconds * 1000;
+  if (automatic) {
+    console.log({ pair, side, qtyPerOrder: qty, count, intervalSeconds, submit });
   }
 
-  if (command === "submit" || command === "market-submit") {
-    console.log("Client order ID:", order.clientOrderId);
-    const receipt = await client.orders.create(order, { timeoutMs: 10_000 });
-    console.log("Admission receipt:", receipt);
+  // A schedule preview checks one slice against the current account and market.
+  const ordersToCheck = submit ? count : 1;
+  for (let index = 0; index < ordersToCheck; index += 1) {
+    if (index > 0) {
+      const waitMs = intervalSeconds * 1000;
+      if (performance.now() + waitMs >= stopAt) break;
+      await delay(waitMs);
+    }
+    if (performance.now() >= stopAt) break;
+
+    const slice = { ...order, clientOrderId: randomUUID() };
+    const preview = await client.orders.preview(slice, { timeoutMs: 10_000 });
+    console.log(preview);
+    if (preview.admissible !== true) {
+      throw new Error("The exchange did not confirm that the order is admissible.");
+    }
+
+    if (submit) {
+      if (performance.now() >= stopAt) break;
+      console.log(`Order ${index + 1}/${count} client order ID:`, slice.clientOrderId);
+      const receipt = await client.orders.create(slice, { timeoutMs: 10_000 });
+      console.log("Admission receipt:", receipt);
+    }
+
+    if (index === ordersToCheck - 1) return;
   }
+  throw new Error("Two-hour deadline reached before the schedule completed.");
 }
 
 main().catch((error) => {
