@@ -1,0 +1,9 @@
+{
+  "name": "polyester-testnet-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "check": "node --check polyester.mjs" },
+  "dependencies": { "@polyester/sdk": "0.35.0" }
+}

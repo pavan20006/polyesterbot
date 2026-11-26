@@ -1,0 +1,23 @@
+# Polyester testnet bot
+
+A Node.js CLI for reading VIP status, previewing a spot trade, and explicitly submitting one immediate-or-cancel limit order on Polyester testnet.
+
+## Setup
+
+1. Install Node.js 22 or later and run `npm ci`.
+2. Create a scoped testnet Ed25519 API key. Store its ID and 32-byte secret locally as `POLYESTER_API_KEY_ID` and `POLYESTER_API_SECRET_HEX`. Prefix the secret with `0x`.
+3. Grant the Main Account key `READ_VIP_STATUS` for the status command and spot trading permission for the chosen pair for order commands.
+
+## Commands
+
+```bash
+node polyester.mjs status
+node polyester.mjs preview BTC-USDT buy 0.001 YOUR_LIMIT_PRICE
+node polyester.mjs submit BTC-USDT buy 0.001 YOUR_LIMIT_PRICE
+```
+
+Replace the limit-price placeholder with a decimal price. Quantity is in base-asset units. For a buy, the limit is the highest execution price. For a sell, it is the lowest. Unfilled quantity expires. The order uses the exchange's `expire_taker` self-trade prevention.
+
+The receipt confirms order admission. Check Trade History for actual fills and VIP status for settled 30-day USD volume. If submission gives an ambiguous result, reconcile the printed client order ID before sending another order.
+
+[SDK quickstart](https://testnet.polyester.com/docs/sdk/typescript/get-started/quickstart) · [Order reference](https://testnet.polyester.com/docs/sdk/typescript/reference/orders) · [Fees and VIP tiers](https://testnet.polyester.com/docs/developer-docs/account/fees-and-vip)
