@@ -37,10 +37,11 @@ async function runPriceSignals(args) {
   const [command, pair, qty, buyAt, sellAt, bpsArg, pollArg, ...extra] = args;
   const slippageBps = Number(bpsArg);
   const pollSeconds = Number(pollArg);
+  const pollMilliseconds = Math.round(pollSeconds * 1000);
   if (extra.length || !pair || ![qty, buyAt, sellAt].every(positiveDecimal) ||
       !Number.isFinite(Number(sellAt)) || !(Number(buyAt) < Number(sellAt)) ||
       !/^\d{1,4}$/.test(bpsArg ?? "") || slippageBps < 1 ||
-      !/^\d{1,6}$/.test(pollArg ?? "") || pollSeconds < 1) {
+      !/^\d{1,6}(?:\.\d{1,3})?$/.test(pollArg ?? "") || pollMilliseconds < 10) {
     throw new Error(usage);
   }
 
@@ -87,7 +88,7 @@ async function runPriceSignals(args) {
         }
       }
     }
-    await delay(pollSeconds * 1000);
+    await delay(pollMilliseconds);
   }
 }
 
