@@ -1,22 +1,24 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   PolyesterClient,
   POLYESTER_TESTNET_ENVIRONMENT,
   evmHexToBytes,
 } from "@polyester/sdk";
 
-const usage = "Usage: status | preview/submit PAIR buy/sell QTY LIMIT_PRICE";
+const usage = "Usage: status | watch | fees [PAIR] | preview/submit PAIR buy/sell QTY LIMIT_PRICE";
 const positiveDecimal = (value) =>
   /^\d+(?:\.\d+)?$/.test(value ?? "") && /[1-9]/.test(value);
 
 async function main() {
   const [command, pair, side, qty, price, ...extra] = process.argv.slice(2);
-  if (command === "status" ? pair !== undefined :
-    !["preview", "submit"].includes(command) || !pair ||
-    !["buy", "sell"].includes(side) || !positiveDecimal(qty) ||
-    !positiveDecimal(price) || extra.length) {
-    throw new Error(usage);
-  }
+  const readOnlyCommand = ["status", "watch", "fees"].includes(command);
+  const valid = readOnlyCommand
+    ? (command === "fees" ? side === undefined : pair === undefined)
+    : ["preview", "submit"].includes(command) && pair &&
+      ["buy", "sell"].includes(side) && positiveDecimal(qty) &&
+      positiveDecimal(price) && extra.length === 0;
+  if (!valid) throw new Error(usage);
 
   const keyId = process.env.POLYESTER_API_KEY_ID;
   const secret = process.env.POLYESTER_API_SECRET_HEX;
@@ -42,6 +44,41 @@ async function main() {
     return;
   }
 
+  if (command === "watch") {
+    const stopAt = performance.now() + 2 * 60 * 60 * 1000;
+    while (performance.now() < stopAt) {
+      try {
+        const status = await client.vip.getStatus({
+          timeoutMs: Math.max(1, Math.min(10_000, Math.ceil(stopAt - performance.now()))),
+        });
+        console.log({
+          checkedAt: new Date().toISOString(),
+          tier: status.tier,
+          settledVolume30dUsd: status.settledVolume30dUsd,
+          settledVolumeQuality: status.settledVolumeQuality,
+          metricsAsOf: status.metricsAsOf
+            ? new Date(status.metricsAsOf).toISOString()
+            : undefined,
+        });
+        if (status.tier >= 4) return;
+      } catch (error) {
+        console.error("VIP status check failed:", error.message);
+      }
+      await delay(Math.min(60_000, Math.max(0, stopAt - performance.now())));
+    }
+    throw new Error("Two-hour watch ended without observing VIP 4.");
+  }
+
+  if (command === "fees") {
+    await client.catalog.ensureReady();
+    const market = pair ?? "BTC-USDT";
+    const symbolId = client.catalog.market.requireSymbolIdByPairSymbol(market);
+    const rates = await client.fees.getSpotRates({ symbolIds: [symbolId], account: "main" });
+    if (!rates.length) throw new Error(`No fee rates returned for ${market}.`);
+    console.log({ pair: market, rates });
+    return;
+  }
+
   await client.catalog.ensureReady();
   const order = {
     symbolId: client.catalog.market.requireSymbolIdByPairSymbol(pair),
@@ -61,7 +98,7 @@ async function main() {
 
   if (command === "submit") {
     console.log("Client order ID:", order.clientOrderId);
-    const receipt = await client.orders.create(order, { retries: 0 });
+    const receipt = await client.orders.create(order, { timeoutMs: 10_000 });
     console.log("Admission receipt:", receipt);
   }
 }

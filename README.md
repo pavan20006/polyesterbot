@@ -12,9 +12,13 @@ A Node.js CLI for reading VIP status, previewing a spot trade, and explicitly su
 
 ```bash
 node polyester.mjs status
+node polyester.mjs fees BTC-USDT
+node polyester.mjs watch
 node polyester.mjs preview BTC-USDT buy 0.001 YOUR_LIMIT_PRICE
 node polyester.mjs submit BTC-USDT buy 0.001 YOUR_LIMIT_PRICE
 ```
+
+The fee check requires `READ_SPOT`. The read-only `watch` command requires `READ_VIP_STATUS` and polls once per minute for up to two hours, exiting early when it sees VIP 4 or higher.
 
 Replace the limit-price placeholder with a decimal price. Quantity is in base-asset units. For a buy, the limit is the highest execution price. For a sell, it is the lowest. Unfilled quantity expires. The order uses the exchange's `expire_taker` self-trade prevention.
 
