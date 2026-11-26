@@ -11,12 +11,93 @@ const usage = [
   "       preview/submit PAIR buy/sell QTY LIMIT_PRICE",
   "       market-preview/market-submit PAIR buy/sell QTY SLIPPAGE_BPS",
   "       auto-preview/auto-submit PAIR buy/sell QTY_PER_ORDER SLIPPAGE_BPS COUNT INTERVAL_SECONDS",
+  "       signal-preview/signal-submit PAIR QTY BUY_AT_OR_BELOW SELL_AT_OR_ABOVE SLIPPAGE_BPS POLL_SECONDS",
 ].join("\n");
 const positiveDecimal = (value) =>
   /^\d+(?:\.\d+)?$/.test(value ?? "") && /[1-9]/.test(value);
 
+function createClient() {
+  const keyId = process.env.POLYESTER_API_KEY_ID;
+  const secret = process.env.POLYESTER_API_SECRET_HEX;
+  if (!keyId || !/^0x[0-9a-f]{64}$/i.test(secret ?? "")) {
+    throw new Error("Set the testnet API key ID and 0x-prefixed Ed25519 secret.");
+  }
+
+  return new PolyesterClient({
+    environment: POLYESTER_TESTNET_ENVIRONMENT,
+    auth: {
+      kind: "api-key-ed25519",
+      getKeyId: () => keyId,
+      getSecretKey: () => evmHexToBytes(secret),
+    },
+  });
+}
+
+async function runPriceSignals(args) {
+  const [command, pair, qty, buyAt, sellAt, bpsArg, pollArg, ...extra] = args;
+  const slippageBps = Number(bpsArg);
+  const pollSeconds = Number(pollArg);
+  if (extra.length || !pair || ![qty, buyAt, sellAt].every(positiveDecimal) ||
+      !Number.isFinite(Number(sellAt)) || !(Number(buyAt) < Number(sellAt)) ||
+      !/^\d{1,4}$/.test(bpsArg ?? "") || slippageBps < 1 ||
+      !/^\d{1,6}$/.test(pollArg ?? "") || pollSeconds < 1) {
+    throw new Error(usage);
+  }
+
+  const submit = command === "signal-submit";
+  const client = createClient();
+  const options = { timeoutMs: 10_000 };
+  await client.catalog.ensureReady();
+  const symbolId = client.catalog.market.requireSymbolIdByPairSymbol(pair);
+  console.log({ pair, qty, buyAt, sellAt, slippageBps, pollSeconds, submit });
+
+  let previousSide;
+  for (;;) {
+    const book = await client.orderbook.get({ symbolId, depth: 1 }, options);
+    const ask = book.asks[0]?.price;
+    const bid = book.bids[0]?.price;
+    if (book.available && positiveDecimal(ask) && positiveDecimal(bid) &&
+        Number(bid) <= Number(ask)) {
+      const side = Number(ask) <= Number(buyAt) ? "buy"
+        : Number(bid) >= Number(sellAt) ? "sell" : undefined;
+      if (side !== previousSide) {
+        previousSide = side;
+        console.log({ ask, bid, signal: side ?? "hold" });
+        if (side) {
+          const order = {
+            symbolId,
+            account: "main",
+            side,
+            qty,
+            execution: {
+              type: "market_ioc",
+              clientRefPrice: side === "buy" ? ask : bid,
+              maxSlippage: { kind: "bps", bps: slippageBps },
+            },
+            selfTradePreventionMode: "expire_taker",
+            clientOrderId: randomUUID(),
+          };
+          const preview = await client.orders.preview(order, options);
+          console.log(preview);
+          if (submit && preview.admissible === true) {
+            console.log("Client order ID:", order.clientOrderId);
+            const receipt = await client.orders.create(order, options);
+            console.log("Admission receipt:", receipt);
+          }
+        }
+      }
+    }
+    await delay(pollSeconds * 1000);
+  }
+}
+
 async function main() {
-  const [command, pair, side, qty, executionArg, ...extra] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const [command, pair, side, qty, executionArg, ...extra] = args;
+  if (["signal-preview", "signal-submit"].includes(command)) {
+    await runPriceSignals(args);
+    return;
+  }
   const readOnlyCommand = ["status", "watch", "fees"].includes(command);
   const automatic = ["auto-preview", "auto-submit"].includes(command);
   const marketOrder = automatic || ["market-preview", "market-submit"].includes(command);
@@ -40,20 +121,7 @@ async function main() {
       (automatic ? validSchedule : extra.length === 0);
   if (!valid) throw new Error(usage);
 
-  const keyId = process.env.POLYESTER_API_KEY_ID;
-  const secret = process.env.POLYESTER_API_SECRET_HEX;
-  if (!keyId || !/^0x[0-9a-f]{64}$/i.test(secret ?? "")) {
-    throw new Error("Set the testnet API key ID and 0x-prefixed Ed25519 secret.");
-  }
-
-  const client = new PolyesterClient({
-    environment: POLYESTER_TESTNET_ENVIRONMENT,
-    auth: {
-      kind: "api-key-ed25519",
-      getKeyId: () => keyId,
-      getSecretKey: () => evmHexToBytes(secret),
-    },
-  });
+  const client = createClient();
 
   if (command === "status") {
     const [status, catalog] = await Promise.all([

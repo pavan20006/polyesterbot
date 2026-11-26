@@ -48,3 +48,13 @@ node --env-file=.env polyester.mjs auto-preview BTC-USDT buy 0.001 25 3 60
 To start the schedule, use `auto-submit` in place of `auto-preview`. Use `sell` instead of `buy` for a separately planned sell and check your available BTC. The bot previews every slice before sending it. It stops on an error or after two hours. An unfilled or partially filled slice is never topped up, so actual filled quantity can be lower than the planned quantity. Admission receipts do not confirm fills.
 
 Press Ctrl+C to stop future submissions. If a submission times out or you interrupt it, check the printed client order ID in Polyester before rerunning the schedule.
+
+## Continuous buy and sell signals
+
+Choose a buy threshold below your sell threshold. The numbers below are examples in USDT per BTC. The bot checks the best ask for a buy and the best bid for a sell.
+
+```powershell
+node --env-file=.env polyester.mjs signal-preview BTC-USDT 0.001 60000 61000 25 10
+```
+
+This watches until Ctrl+C or an API error. It previews once when the market enters a signal zone, including a signal present at startup. It can act again after the signal changes. Replace `signal-preview` with `signal-submit` to submit admissible market IOC orders on Polyester Testnet. Each order is for 0.001 BTC in this example, with a 25 bps slippage cap based on the observed quote. The thresholds trigger the order and are not guaranteed execution prices. A sell requires available BTC. A rejected preview is printed and skipped until the signal changes. A submission exception stops the bot so the printed client order ID can be reconciled before restarting.
