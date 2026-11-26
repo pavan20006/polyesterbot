@@ -1,6 +1,6 @@
 # Polyester testnet bot
 
-A Node.js CLI for reading VIP status, previewing a spot trade, and explicitly submitting one immediate-or-cancel limit order on Polyester testnet.
+A Node.js CLI for reading VIP status, previewing a spot trade, and explicitly submitting one immediate-or-cancel market or limit order on Polyester testnet.
 
 ## Setup
 
@@ -25,3 +25,14 @@ Replace the limit-price placeholder with a decimal price. Quantity is in base-as
 The receipt confirms order admission. Check Trade History for actual fills and VIP status for settled 30-day USD volume. If submission gives an ambiguous result, reconcile the printed client order ID before sending another order.
 
 [SDK quickstart](https://testnet.polyester.com/docs/sdk/typescript/get-started/quickstart) · [Order reference](https://testnet.polyester.com/docs/sdk/typescript/reference/orders) · [Fees and VIP tiers](https://testnet.polyester.com/docs/developer-docs/account/fees-and-vip)
+
+## Market orders
+
+Use the commands below with your local `.env`. The last argument is the maximum slippage in basis points. For example, 25 bps is 0.25%. Quantity is in BTC for BTC-USDT.
+
+```powershell
+node --env-file=.env polyester.mjs market-preview BTC-USDT buy 0.001 25
+node --env-file=.env polyester.mjs market-preview BTC-USDT sell 0.001 25
+```
+
+To place a single market IOC order, replace `market-preview` with `market-submit` on the command for the side you intend to trade. Submission runs a fresh preview first. The exchange can fill part of the order or let it expire without a fill if there is insufficient liquidity within its price protection. A sell requires available BTC.

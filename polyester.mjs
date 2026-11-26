@@ -6,18 +6,26 @@ import {
   evmHexToBytes,
 } from "@polyester/sdk";
 
-const usage = "Usage: status | watch | fees [PAIR] | preview/submit PAIR buy/sell QTY LIMIT_PRICE";
+const usage = [
+  "Usage: status | watch | fees [PAIR]",
+  "       preview/submit PAIR buy/sell QTY LIMIT_PRICE",
+  "       market-preview/market-submit PAIR buy/sell QTY SLIPPAGE_BPS",
+].join("\n");
 const positiveDecimal = (value) =>
   /^\d+(?:\.\d+)?$/.test(value ?? "") && /[1-9]/.test(value);
 
 async function main() {
-  const [command, pair, side, qty, price, ...extra] = process.argv.slice(2);
+  const [command, pair, side, qty, executionArg, ...extra] = process.argv.slice(2);
   const readOnlyCommand = ["status", "watch", "fees"].includes(command);
+  const marketOrder = ["market-preview", "market-submit"].includes(command);
+  const slippageBps = Number(executionArg);
+  const validMarketSlippage = /^\d{1,5}$/.test(executionArg ?? "") &&
+    slippageBps >= 1 && slippageBps <= (side === "buy" ? 10_000 : 9_999);
   const valid = readOnlyCommand
     ? (command === "fees" ? side === undefined : pair === undefined)
-    : ["preview", "submit"].includes(command) && pair &&
+    : (marketOrder || ["preview", "submit"].includes(command)) && pair &&
       ["buy", "sell"].includes(side) && positiveDecimal(qty) &&
-      positiveDecimal(price) && extra.length === 0;
+      (marketOrder ? validMarketSlippage : positiveDecimal(executionArg)) && extra.length === 0;
   if (!valid) throw new Error(usage);
 
   const keyId = process.env.POLYESTER_API_KEY_ID;
@@ -85,7 +93,9 @@ async function main() {
     account: "main",
     side,
     qty,
-    execution: { type: "limit_ioc", price },
+    execution: marketOrder
+      ? { type: "market_ioc", maxSlippage: { kind: "bps", bps: slippageBps } }
+      : { type: "limit_ioc", price: executionArg },
     selfTradePreventionMode: "expire_taker",
     clientOrderId: randomUUID(),
   };
@@ -96,7 +106,7 @@ async function main() {
     throw new Error("The exchange did not confirm that the order is admissible.");
   }
 
-  if (command === "submit") {
+  if (command === "submit" || command === "market-submit") {
     console.log("Client order ID:", order.clientOrderId);
     const receipt = await client.orders.create(order, { timeoutMs: 10_000 });
     console.log("Admission receipt:", receipt);
