@@ -4,10 +4,10 @@ import { setTimeout as delay } from "node:timers/promises";
 const timeout = { timeoutMs: 10_000 };
 const terminalStatuses = new Set(["filled", "canceled", "rejected"]);
 
-function trend(candles, start) {
-  const closes = candles.slice(start, start + 12).map(({ close }) => Number(close));
-  const fast = closes.slice(0, 5).reduce((sum, close) => sum + close, 0) / 5;
-  const slow = closes.reduce((sum, close) => sum + close, 0) / 12;
+function trend(candles, start, [fastPeriod, slowPeriod]) {
+  const closes = candles.slice(start, start + slowPeriod).map(({ close }) => Number(close));
+  const fast = closes.slice(0, fastPeriod).reduce((sum, close) => sum + close, 0) / fastPeriod;
+  const slow = closes.reduce((sum, close) => sum + close, 0) / slowPeriod;
   return Math.sign(fast - slow);
 }
 
@@ -46,24 +46,27 @@ export async function runMomentum(client, { pair, qty, slippageBps, timeframe = 
   const symbolId = client.catalog.market.requireSymbolIdByPairSymbol(pair);
   const candleSeconds = timeframe === "1s" ? 1 : 60;
   const pollMilliseconds = timeframe === "1s" ? 1000 : 10_000;
-  console.log({ pair, qty, slippageBps, submit, timeframe, pollMilliseconds, movingAverages: [5, 12] });
+  const movingAverages = timeframe === "1s" ? [3, 6] : [5, 12];
+  console.log({ pair, qty, slippageBps, submit, timeframe, pollMilliseconds, movingAverages });
 
   let position = null;
   let lastCandle;
+  let lastTrend;
   for (;;) {
     const candles = (await client.candles.list({ symbolId, timeframe, limit: 16 }, timeout))
       .filter(({ isClosed, close }) => isClosed && Number.isFinite(Number(close)) && Number(close) > 0)
       .sort((a, b) => b.time - a.time);
     const latest = candles[0]?.time;
 
-    if (candles.length >= 13 && (lastCandle === undefined || latest > lastCandle)) {
-      const now = trend(candles, 0);
-      const before = trend(candles, 1);
+    if (candles.length > movingAverages[1] && (lastCandle === undefined || latest > lastCandle)) {
+      const now = trend(candles, 0, movingAverages);
+      const before = timeframe === "1s" ? lastTrend : trend(candles, 1, movingAverages);
       const fresh = Date.now() / 1000 - latest < candleSeconds * 3;
       const side = lastCandle === undefined || !fresh ? undefined
         : now > 0 && before <= 0 ? "buy"
         : now < 0 && before >= 0 ? "sell" : undefined;
       lastCandle = latest;
+      lastTrend = now;
       console.log({ candle: new Date(latest * 1000).toISOString(), signal: side ?? "hold", position });
 
       if (side && (!submit || (side === "buy" ? !position : position))) {
