@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 const timeout = { timeoutMs: 10_000 };
+const retryableReadCodes = new Set(["SERVICE_UNAVAILABLE", "NETWORK_ERROR", "TIMEOUT", "RATE_LIMITED", "TRANSIENT_FAILURE", "REQUEST_DEADLINE_EXCEEDED"]);
 const terminalStatuses = new Set(["filled", "canceled", "rejected"]);
 
 function trend(candles, start, [fastPeriod, slowPeriod]) {
@@ -41,7 +42,7 @@ async function confirmedFill(client, order, orderId) {
   throw new Error(`Order ${orderId} has no confirmed final fill. Reconcile it before restarting.`);
 }
 
-export async function runMomentum(client, { pair, qty, slippageBps, timeframe = "1m", submit }) {
+export async function runMomentum(client, { pair, qty, slippageBps, timeframe = "1m", resumeQty = null, submit }) {
   await client.catalog.ensureReady();
   const symbolId = client.catalog.market.requireSymbolIdByPairSymbol(pair);
   const candleSeconds = timeframe === "1s" ? 1 : 60;
@@ -49,12 +50,24 @@ export async function runMomentum(client, { pair, qty, slippageBps, timeframe = 
   const movingAverages = timeframe === "1s" ? [3, 6] : [5, 12];
   console.log({ pair, qty, slippageBps, submit, timeframe, pollMilliseconds, movingAverages });
 
-  let position = null;
+  let position = resumeQty;
+  if (position) console.log({ resumedPosition: position });
+  let retryDelayMs = 1000;
   let lastCandle;
   let lastTrend;
   for (;;) {
-    const candles = (await client.candles.list({ symbolId, timeframe, limit: 16 }, timeout))
-      .filter(({ isClosed, close }) => isClosed && Number.isFinite(Number(close)) && Number(close) > 0)
+    let rows;
+    try {
+      rows = await client.candles.list({ symbolId, timeframe, limit: 16 }, timeout);
+    } catch (error) {
+      if (!retryableReadCodes.has(error?.code)) throw error;
+      console.error(`Candle feed unavailable. Retrying in ${retryDelayMs / 1000}s.`);
+      await delay(retryDelayMs);
+      retryDelayMs = Math.min(retryDelayMs * 2, 30_000);
+      continue;
+    }
+    retryDelayMs = 1000;
+    const candles = rows.filter(({ isClosed, close }) => isClosed && Number.isFinite(Number(close)) && Number(close) > 0)
       .sort((a, b) => b.time - a.time);
     const latest = candles[0]?.time;
 

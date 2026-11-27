@@ -69,10 +69,12 @@ node --env-file=.env polyester.mjs momentum-preview BTC-USDT 0.001 25
 
 The strategy checks one-minute candles every 10 seconds. A 5-period moving average crossing above a 12-period average triggers a buy signal. Crossing below triggers a sell signal. It starts watching from the latest closed candle and waits for a new crossing. The last argument is maximum slippage in basis points.
 
-Use `momentum-submit` to submit market IOC orders on testnet. This mode requires spot write permission for execution and spot read permission to confirm the final order and its filled quantity. It tracks one position per process and sizes sells from confirmed fills. It previews every trade against the available balance. It runs until Ctrl+C or an API error, with no fixed number of trades. Check Trade History and reconcile any remaining position or uncertain order before restarting. A new process starts with an empty session position. The strategy does not target trading volume or guarantee a return.
+Use `momentum-submit` to submit market IOC orders on testnet. This mode requires spot write permission for execution and spot read permission to confirm the final order and its filled quantity. It tracks one position per process and sizes sells from confirmed fills. It previews every trade against the available balance. It runs until Ctrl+C or an order error. Temporary market-data errors retry with backoff, with no fixed number of trades. Check Trade History and reconcile any remaining position or uncertain order before restarting. By default a new process starts with an empty session position. The strategy does not target trading volume or guarantee a return.
 
 Pass `1s` as the last argument to check one-second candles about once per second. Fast mode compares 3- and 6-candle averages. It compares the latest trend with the last observed trend so a change can be detected even when a poll spans several candles. Omitting the argument keeps the one-minute timeframe. A qualifying crossover still controls when a trade is attempted.
 
 ```powershell
 node --env-file=.env polyester.mjs momentum-preview BTC-USDT 0.001 25 1s
 ```
+
+To resume a previously confirmed position after an exit, verify the remaining BTC in Trade History and available balance, then pass that quantity after the timeframe, for example `momentum-submit BTC-USDT 0.01 25 1s 0.01`. The last number is the remaining position from the previous run. The bot waits for a new sell signal before selling it.

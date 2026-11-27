@@ -13,7 +13,7 @@ const usage = [
   "       market-preview/market-submit PAIR buy/sell QTY SLIPPAGE_BPS",
   "       auto-preview/auto-submit PAIR buy/sell QTY_PER_ORDER SLIPPAGE_BPS COUNT INTERVAL_SECONDS",
   "       signal-preview/signal-submit PAIR QTY BUY_AT_OR_BELOW SELL_AT_OR_ABOVE SLIPPAGE_BPS POLL_SECONDS",
-  "       momentum-preview/momentum-submit PAIR QTY SLIPPAGE_BPS [1s|1m]",
+  "       momentum-preview/momentum-submit PAIR QTY SLIPPAGE_BPS [1s|1m] [RESUME_QTY]",
 ].join("\n");
 const positiveDecimal = (value) =>
   /^\d+(?:\.\d+)?$/.test(value ?? "") && /[1-9]/.test(value);
@@ -97,12 +97,13 @@ async function runPriceSignals(args) {
 async function main() {
   const args = process.argv.slice(2);
   if (["momentum-preview", "momentum-submit"].includes(args[0])) {
-    const [mode, pair, qty, bps, timeframe = "1m"] = args;
-    if (args.length > 5 || !["1s", "1m"].includes(timeframe) || !pair || !positiveDecimal(qty) ||
+    const [mode, pair, qty, bps, timeframe = "1m", resumeQty] = args;
+    if (args.length > 6 || !["1s", "1m"].includes(timeframe) || !pair || !positiveDecimal(qty) ||
+        (resumeQty !== undefined && !positiveDecimal(resumeQty)) ||
         !/^\d{1,4}$/.test(bps ?? "") || Number(bps) < 1) {
       throw new Error(usage);
     }
-    await runMomentum(createClient(), { pair, qty, slippageBps: Number(bps), timeframe, submit: mode === "momentum-submit" });
+    await runMomentum(createClient(), { pair, qty, slippageBps: Number(bps), timeframe, resumeQty, submit: mode === "momentum-submit" });
     return;
   }
   const [command, pair, side, qty, executionArg, ...extra] = args;
