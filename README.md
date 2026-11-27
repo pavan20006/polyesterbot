@@ -1,4 +1,5 @@
 # Polyester testnet bot
+<img width="1752" height="587" alt="image" src="https://github.com/user-attachments/assets/e93e1936-52be-444c-910c-11908585be90" />
 
 A Node.js CLI for reading VIP status, previewing a spot trade, and explicitly submitting one immediate-or-cancel market or limit order on Polyester testnet.
 
