@@ -60,3 +60,13 @@ node --env-file=.env polyester.mjs signal-preview BTC-USDT 0.001 60000 61000 25 
 This watches until Ctrl+C or an API error. It previews once when the market enters a signal zone, including a signal present at startup. It can act again after the signal changes. Replace `signal-preview` with `signal-submit` to submit admissible market IOC orders on Polyester Testnet. Each order is for 0.001 BTC in this example, with a 25 bps slippage cap based on the observed quote. The thresholds trigger the order and are not guaranteed execution prices. A sell requires available BTC. A rejected preview is printed and skipped until the signal changes. A submission exception stops the bot so the printed client order ID can be reconciled before restarting.
 
 The final argument is the wait in seconds after each check and accepts decimals down to 0.01 (10 ms). Requests run sequentially, so actual time between checks also includes API response time. If the exchange rate-limits the bot, increase the interval.
+
+## Continuous momentum trading
+
+```powershell
+node --env-file=.env polyester.mjs momentum-preview BTC-USDT 0.001 25
+```
+
+The strategy checks one-minute candles every 10 seconds. A 5-period moving average crossing above a 12-period average triggers a buy signal. Crossing below triggers a sell signal. It starts watching from the latest closed candle and waits for a new crossing. The last argument is maximum slippage in basis points.
+
+Use `momentum-submit` to submit market IOC orders on testnet. This mode requires spot write permission for execution and spot read permission to confirm the final order and its filled quantity. It tracks one position per process and sizes sells from confirmed fills. It previews every trade against the available balance. It runs until Ctrl+C or an API error, with no fixed number of trades. Check Trade History and reconcile any remaining position or uncertain order before restarting. A new process starts with an empty session position. The strategy does not target trading volume or guarantee a return.
