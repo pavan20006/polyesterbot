@@ -41,15 +41,17 @@ async function confirmedFill(client, order, orderId) {
   throw new Error(`Order ${orderId} has no confirmed final fill. Reconcile it before restarting.`);
 }
 
-export async function runMomentum(client, { pair, qty, slippageBps, submit }) {
+export async function runMomentum(client, { pair, qty, slippageBps, timeframe = "1m", submit }) {
   await client.catalog.ensureReady();
   const symbolId = client.catalog.market.requireSymbolIdByPairSymbol(pair);
-  console.log({ pair, qty, slippageBps, submit, timeframe: "1m", movingAverages: [5, 12] });
+  const candleSeconds = timeframe === "1s" ? 1 : 60;
+  const pollMilliseconds = timeframe === "1s" ? 1000 : 10_000;
+  console.log({ pair, qty, slippageBps, submit, timeframe, pollMilliseconds, movingAverages: [5, 12] });
 
   let position = null;
   let lastCandle;
   for (;;) {
-    const candles = (await client.candles.list({ symbolId, timeframe: "1m", limit: 16 }, timeout))
+    const candles = (await client.candles.list({ symbolId, timeframe, limit: 16 }, timeout))
       .filter(({ isClosed, close }) => isClosed && Number.isFinite(Number(close)) && Number(close) > 0)
       .sort((a, b) => b.time - a.time);
     const latest = candles[0]?.time;
@@ -57,7 +59,7 @@ export async function runMomentum(client, { pair, qty, slippageBps, submit }) {
     if (candles.length >= 13 && (lastCandle === undefined || latest > lastCandle)) {
       const now = trend(candles, 0);
       const before = trend(candles, 1);
-      const fresh = Date.now() / 1000 - latest < 180;
+      const fresh = Date.now() / 1000 - latest < candleSeconds * 3;
       const side = lastCandle === undefined || !fresh ? undefined
         : now > 0 && before <= 0 ? "buy"
         : now < 0 && before >= 0 ? "sell" : undefined;
@@ -85,6 +87,6 @@ export async function runMomentum(client, { pair, qty, slippageBps, submit }) {
         }
       }
     }
-    await delay(10_000);
+    await delay(pollMilliseconds);
   }
 }

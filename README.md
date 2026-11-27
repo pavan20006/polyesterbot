@@ -70,3 +70,9 @@ node --env-file=.env polyester.mjs momentum-preview BTC-USDT 0.001 25
 The strategy checks one-minute candles every 10 seconds. A 5-period moving average crossing above a 12-period average triggers a buy signal. Crossing below triggers a sell signal. It starts watching from the latest closed candle and waits for a new crossing. The last argument is maximum slippage in basis points.
 
 Use `momentum-submit` to submit market IOC orders on testnet. This mode requires spot write permission for execution and spot read permission to confirm the final order and its filled quantity. It tracks one position per process and sizes sells from confirmed fills. It previews every trade against the available balance. It runs until Ctrl+C or an API error, with no fixed number of trades. Check Trade History and reconcile any remaining position or uncertain order before restarting. A new process starts with an empty session position. The strategy does not target trading volume or guarantee a return.
+
+Pass `1s` as the last argument to check one-second candles about once per second. The 5- and 12-period averages then use seconds instead of minutes. Omitting the argument keeps the one-minute timeframe. A qualifying crossover still controls when a trade is attempted.
+
+```powershell
+node --env-file=.env polyester.mjs momentum-preview BTC-USDT 0.001 25 1s
+```
