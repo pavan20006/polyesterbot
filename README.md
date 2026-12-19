@@ -79,3 +79,14 @@ node --env-file=.env polyester.mjs momentum-preview BTC-USDT 0.001 25 1s
 ```
 
 To resume a previously confirmed position after an exit, verify the remaining BTC in Trade History and available balance, then pass that quantity after the timeframe, for example `momentum-submit BTC-USDT 0.01 25 1s 0.01`. The last number is the remaining position from the previous run. The bot waits for a new sell signal before selling it.
+
+### Faster candle polling
+
+Set `POLYESTER_MOMENTUM_POLL_MS` to shorten the wait between completed candle checks. The default in one-second mode is 1,000 milliseconds. This example uses 250 milliseconds.
+
+```powershell
+$env:POLYESTER_MOMENTUM_POLL_MS = "250"
+node --env-file=.env polyester.mjs momentum-preview BNB-USDT 0.03 25 1s
+```
+
+The strategy acts on newly closed candles, and each request still takes time to complete. Temporary feed errors retry with backoff. Run `Remove-Item Env:POLYESTER_MOMENTUM_POLL_MS` to restore the default in that PowerShell window.

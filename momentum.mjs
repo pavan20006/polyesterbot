@@ -43,10 +43,17 @@ async function confirmedFill(client, order, orderId) {
 }
 
 export async function runMomentum(client, { pair, qty, slippageBps, timeframe = "1m", resumeQty = null, submit }) {
+  const candleSeconds = timeframe === "1s" ? 1 : 60;
+  const configuredPoll = process.env.POLYESTER_MOMENTUM_POLL_MS;
+  const pollMilliseconds = configuredPoll === undefined
+    ? (timeframe === "1s" ? 1000 : 10_000)
+    : Number(configuredPoll);
+  if (!Number.isInteger(pollMilliseconds) || pollMilliseconds < 250 || pollMilliseconds > 60_000) {
+    throw new Error("POLYESTER_MOMENTUM_POLL_MS must be an integer between 250 and 60000.");
+  }
+
   await client.catalog.ensureReady();
   const symbolId = client.catalog.market.requireSymbolIdByPairSymbol(pair);
-  const candleSeconds = timeframe === "1s" ? 1 : 60;
-  const pollMilliseconds = timeframe === "1s" ? 1000 : 10_000;
   const movingAverages = timeframe === "1s" ? [3, 6] : [5, 12];
   console.log({ pair, qty, slippageBps, submit, timeframe, pollMilliseconds, movingAverages });
 
